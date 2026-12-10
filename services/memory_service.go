@@ -17,7 +17,7 @@ func NewMemoryService(db *gorm.DB) *MemoryService {
 	return &MemoryService{DB: db}
 }
 
-func (s *MemoryService) StoreMemory(text string, embedding []float64, userID uint, tabID uint) error {
+func (s *MemoryService) StoreMemory(text string, embedding []float64, userID uint, tabID string) error {
 	embedding = normalize(embedding)
 
 	data, err := json.Marshal(embedding)	
@@ -35,7 +35,7 @@ func (s *MemoryService) StoreMemory(text string, embedding []float64, userID uin
 	return s.DB.Create(&mem).Error
 }
 
-func (s *MemoryService) GetAllMemories(userID uint, tabID uint) ([]models.Memory, error) {
+func (s *MemoryService) GetAllMemories(userID uint, tabID string) ([]models.Memory, error) {
 	var memories []models.Memory
 	err := s.DB.Where("user_id = ? AND tab_id = ?", userID, tabID).
 		Order("created_at ASC").
@@ -43,7 +43,7 @@ func (s *MemoryService) GetAllMemories(userID uint, tabID uint) ([]models.Memory
 	return memories, err
 }
 
-func (s *MemoryService) RetrieveRelevant(queryEmbedding []float64,topK int, userID uint,tabID uint,) ([]models.Memory, error) {
+func (s *MemoryService) RetrieveRelevant(queryEmbedding []float64, topK int, userID uint, tabID string) ([]models.Memory, error) {
     memories, err := s.GetAllMemories(userID, tabID)
     if err != nil {
         return nil, err
@@ -111,7 +111,7 @@ func (s *MemoryService) RetrieveRelevant(queryEmbedding []float64,topK int, user
     return results, nil
 }
 
-func (s *MemoryService) DeleteMemoriesByTabID(userID uint, tabID uint) error {
+func (s *MemoryService) DeleteMemoriesByTabID(userID uint, tabID string) error {
     err := s.DB.Where("user_id = ? AND tab_id = ?", userID, tabID).Delete(&models.Memory{}).Error
     return err
 }

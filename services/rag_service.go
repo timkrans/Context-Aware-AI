@@ -26,12 +26,12 @@ func decodeEmbedding(b []byte) []float64 {
     return vec
 }
 
-func (r *RAGService) DeleteDocumentsByTabID(userID, tabID uint) error {
+func (r *RAGService) DeleteDocumentsByTabID(userID uint, tabID string) error {
     return r.DB.Where("user_id = ? AND tab_id = ?", userID, tabID).Delete(&models.Document{}).Error
 }
 
 
-func (r *RAGService) IndexChunk(userID, tabID uint, source, content string) error {
+func (r *RAGService) IndexChunk(userID uint, tabID string, source, content string) error {
     emb, err := r.OllamaService.GetEmbedding(content)
     if err != nil {
         return err
@@ -50,7 +50,7 @@ func (r *RAGService) IndexChunk(userID, tabID uint, source, content string) erro
     return r.DB.Create(&doc).Error
 }
 
-func (r *RAGService) Search(userID, tabID uint, query string, topK int) ([]models.Document, error) {
+func (r *RAGService) Search(userID uint, tabID string, query string, topK int) ([]models.Document, error) {
     qEmb, err := r.OllamaService.GetEmbedding(query)
     if err != nil {
         return nil, err

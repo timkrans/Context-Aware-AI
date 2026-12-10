@@ -62,7 +62,7 @@ This allows you to use different Ollama instances or containers for embeddings v
 ### 5. **Get Tab History**
 - **GET** `/tabs/:id/history`
   - Request Header: `Authorization: Bearer <session_token>`
-  - Path Param: `id = tab index (1 = first tab)`
+  - Path Param: `id = tab UUID` (from `GET /tabs` or `POST /tabs`)
   - Response: `200 OK` with `{ "messages": [ { "role": "user" | "ai", "text": "string", "thoughts"?: "string" }, ... ] }`
   - Messages are reconstructed from stored memories in chronological order
   - `thoughts` is present on AI messages when reasoning mode was used
@@ -70,7 +70,7 @@ This allows you to use different Ollama instances or containers for embeddings v
 ### 6. **Chat**
 - **POST** `/chat`
   - Request Header: `Authorization: Bearer <session_token>`
-  - Request Body: `{ "tab_id": <tab_id>, "message": "string" ,  "reasoning": <boolean>  // Optional}`
+  - Request Body: `{ "tab_id": "<uuid>", "message": "string" ,  "reasoning": <boolean>  // Optional}`
   - Response: `200 OK` with `{ "response": "string", "thoughts"?: "string" }`
   - When `reasoning` is true, `thoughts` contains the model’s reasoning plan (also stored for history)
 
@@ -78,14 +78,14 @@ This allows you to use different Ollama instances or containers for embeddings v
 - POST /upload
   - Request Header: `Authorization: Bearer <session_token>`
   - Form Data:
-      - `tab_id: <tab_index>`
+      - `tab_id: <uuid>`
       - `file: <uploaded_file>`
   - Response: 200 OK with { "status": "indexed" }
 
 ### 8. Delete Tab
 - DELETE /tabs/:id
   - Request Header: `Authorization: Bearer <session_token>`
-  - Path Param: `id = tab index (1 = first tab)`
+  - Path Param: `id = tab UUID`
   - Response: 200 OK with "Tab, memories, and documents deleted successfully"
 
 ## Resetting memory

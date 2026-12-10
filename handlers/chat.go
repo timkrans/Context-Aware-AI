@@ -238,44 +238,46 @@ func (ch *ChatHandler) CreateTabHandler(c *gin.Context) {
 	c.JSON(http.StatusCreated, tab)
 }
 
+func (ch *ChatHandler) resolveOwnedTab(c *gin.Context, user *models.User, tabID string) (*models.Tab, bool) {
+	if tabID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tab ID"})
+		return nil, false
+	}
+	tab, err := ch.TabService.GetTabByID(tabID)
+	if err != nil || tab == nil || tab.UserID != user.ID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Tab not found"})
+		return nil, false
+	}
+	return tab, true
+}
+
 func (ch *ChatHandler) DeleteTabHandler(c *gin.Context) {
-    user, err := ch.Authenticate(c)
-    if err != nil {
-        return
-    }
-
-    tabIDStr := c.Param("id")
-    tabID, err := strconv.Atoi(tabIDStr)
-    if err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tab ID"})
-        return
-    }
-
-    tabs, err := ch.TabService.GetTabs(user.ID)
-    if err != nil || tabID < 1 || tabID > len(tabs) {
-        c.JSON(http.StatusNotFound, gin.H{"error": "Tab not found"})
-        return
-    }
-
-    tab := tabs[tabID-1]
-    err = ch.MemoryService.DeleteMemoriesByTabID(user.ID, tab.ID)
-    if err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": "Error deleting memories"})
-        return
-    }
-
-	if err := ch.RAGService.DeleteDocumentsByTabID(user.ID, tab.ID); err != nil { 
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error deleting documents"})
-		return 
+	user, err := ch.Authenticate(c)
+	if err != nil {
+		return
 	}
 
-    err = ch.TabService.DeleteTab(user.ID, tab.ID)
-    if err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": "Error deleting tab"})
-        return
-    }
+	tab, ok := ch.resolveOwnedTab(c, user, c.Param("id"))
+	if !ok {
+		return
+	}
 
-    c.JSON(http.StatusOK, gin.H{"message": "Tab, memories, and documents deleted successfully"})
+	if err := ch.MemoryService.DeleteMemoriesByTabID(user.ID, tab.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error deleting memories"})
+		return
+	}
+
+	if err := ch.RAGService.DeleteDocumentsByTabID(user.ID, tab.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error deleting documents"})
+		return
+	}
+
+	if err := ch.TabService.DeleteTab(user.ID, tab.ID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error deleting tab"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Tab, memories, and documents deleted successfully"})
 }
 
 func (ch *ChatHandler) GetTabHistoryHandler(c *gin.Context) {
@@ -284,20 +286,11 @@ func (ch *ChatHandler) GetTabHistoryHandler(c *gin.Context) {
 		return
 	}
 
-	tabIDStr := c.Param("id")
-	tabID, err := strconv.Atoi(tabIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tab ID"})
+	tab, ok := ch.resolveOwnedTab(c, user, c.Param("id"))
+	if !ok {
 		return
 	}
 
-	tabs, err := ch.TabService.GetTabs(user.ID)
-	if err != nil || tabID < 1 || tabID > len(tabs) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Tab not found"})
-		return
-	}
-
-	tab := tabs[tabID-1]
 	memories, err := ch.MemoryService.GetAllMemories(user.ID, tab.ID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error retrieving history"})
@@ -362,38 +355,28 @@ func parseStoredMemory(raw string) (question, thoughts, answer string) {
 }
 
 func (ch *ChatHandler) ChatHandler(c *gin.Context) {
-    var input struct {
-        TabID   uint   `json:"tab_id"`
-        Message string `json:"message"`
+	var input struct {
+		TabID   string `json:"tab_id"`
+		Message string `json:"message"`
 		//optional to add reason to the chat
 		Reasoning *bool `json:"reasoning"`
-    }
+	}
 
-    if err := c.ShouldBindJSON(&input); err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
-        return
-    }
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid input"})
+		return
+	}
 
-    user, err := ch.Authenticate(c)
-    if err != nil {
-        return
-    }
+	user, err := ch.Authenticate(c)
+	if err != nil {
+		return
+	}
 
-    tabs, err := ch.TabService.GetTabs(user.ID)
-    if err != nil || len(tabs) == 0 {
-        c.JSON(http.StatusNotFound, gin.H{"error": "No tabs found"})
-        return
-    }
+	if _, ok := ch.resolveOwnedTab(c, user, input.TabID); !ok {
+		return
+	}
 
-    if input.TabID < 1 || input.TabID > uint(len(tabs)) {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid TabID"})
-        return
-    }
-
-    tab := tabs[input.TabID-1]
-    input.TabID = tab.ID
-
-    queryEmbedding, err := ch.OllamaService.GetEmbedding(input.Message)
+	queryEmbedding, err := ch.OllamaService.GetEmbedding(input.Message)
     if err != nil {
         c.JSON(http.StatusInternalServerError, gin.H{"error": "Error embedding message"})
         return

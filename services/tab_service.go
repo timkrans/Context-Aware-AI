@@ -2,6 +2,8 @@ package services
 
 import (
 	"context-aware-ai/models"
+
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -16,6 +18,7 @@ func NewTabService(db *gorm.DB) *TabService {
 
 func (s *TabService) CreateTab(userID uint, tabName string) (*models.Tab, error) {
 	tab := models.Tab{
+		ID:     uuid.NewString(),
 		UserID: userID,
 		Name:   tabName,
 	}
@@ -25,17 +28,16 @@ func (s *TabService) CreateTab(userID uint, tabName string) (*models.Tab, error)
 
 func (s *TabService) GetTabs(userID uint) ([]models.Tab, error) {
 	var tabs []models.Tab
-	err := s.DB.Where("user_id = ?", userID).Find(&tabs).Error
+	err := s.DB.Where("user_id = ?", userID).Order("rowid ASC").Find(&tabs).Error
 	return tabs, err
 }
 
-func (s *TabService) GetTabByID(tabID uint) (*models.Tab, error) {
+func (s *TabService) GetTabByID(tabID string) (*models.Tab, error) {
 	var tab models.Tab
-	err := s.DB.First(&tab, tabID).Error
+	err := s.DB.Where("id = ?", tabID).First(&tab).Error
 	return &tab, err
 }
 
-func (s *TabService) DeleteTab(userID uint, tabID uint) error {
-    err := s.DB.Where("user_id = ? AND id = ?", userID, tabID).Delete(&models.Tab{}).Error
-    return err
+func (s *TabService) DeleteTab(userID uint, tabID string) error {
+	return s.DB.Where("user_id = ? AND id = ?", userID, tabID).Delete(&models.Tab{}).Error
 }
