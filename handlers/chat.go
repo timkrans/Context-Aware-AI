@@ -30,6 +30,7 @@ func (ch *ChatHandler) SetupRoutes(router *gin.Engine) {
 	router.GET("/tabs", ch.GetTabsHandler)
 	router.POST("/tabs", ch.CreateTabHandler)
 	router.DELETE("/tabs/:id", ch.DeleteTabHandler)
+	router.GET("/tabs/:id/history", ch.GetTabHistoryHandler)
 	router.POST("/chat", ch.ChatHandler)
 }
 
@@ -277,6 +278,89 @@ func (ch *ChatHandler) DeleteTabHandler(c *gin.Context) {
     c.JSON(http.StatusOK, gin.H{"message": "Tab, memories, and documents deleted successfully"})
 }
 
+func (ch *ChatHandler) GetTabHistoryHandler(c *gin.Context) {
+	user, err := ch.Authenticate(c)
+	if err != nil {
+		return
+	}
+
+	tabIDStr := c.Param("id")
+	tabID, err := strconv.Atoi(tabIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tab ID"})
+		return
+	}
+
+	tabs, err := ch.TabService.GetTabs(user.ID)
+	if err != nil || tabID < 1 || tabID > len(tabs) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Tab not found"})
+		return
+	}
+
+	tab := tabs[tabID-1]
+	memories, err := ch.MemoryService.GetAllMemories(user.ID, tab.ID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error retrieving history"})
+		return
+	}
+
+	type historyMessage struct {
+		Role     string `json:"role"`
+		Text     string `json:"text"`
+		Thoughts string `json:"thoughts,omitempty"`
+	}
+
+	messages := make([]historyMessage, 0, len(memories)*2)
+	for _, m := range memories {
+		userText, thoughts, answer := parseStoredMemory(m.Text)
+		if userText != "" {
+			messages = append(messages, historyMessage{Role: "user", Text: userText})
+		}
+		if answer != "" {
+			msg := historyMessage{Role: "ai", Text: answer}
+			if thoughts != "" {
+				msg.Thoughts = thoughts
+			}
+			messages = append(messages, msg)
+		} else if thoughts == "" && userText == "" && m.Text != "" {
+			messages = append(messages, historyMessage{Role: "ai", Text: m.Text})
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"messages": messages})
+}
+
+// parseStoredMemory unpacks "Q: …\nTHOUGHTS: …\nA: …" (thoughts optional)
+// and the legacy "Q: … A: …" format.
+func parseStoredMemory(raw string) (question, thoughts, answer string) {
+	text := strings.TrimSpace(raw)
+	if strings.HasPrefix(text, "Q: ") {
+		text = strings.TrimPrefix(text, "Q: ")
+	} else if strings.HasPrefix(text, "Q:") {
+		text = strings.TrimPrefix(text, "Q:")
+		text = strings.TrimLeft(text, " ")
+	}
+
+	if parts := strings.SplitN(text, "\nA: ", 2); len(parts) == 2 {
+		front := parts[0]
+		answer = parts[1]
+		if tParts := strings.SplitN(front, "\nTHOUGHTS: ", 2); len(tParts) == 2 {
+			question = tParts[0]
+			thoughts = tParts[1]
+		} else {
+			question = front
+		}
+		return question, thoughts, answer
+	}
+
+	// Legacy single-line: "Q: … A: …"
+	if parts := strings.SplitN(text, " A: ", 2); len(parts) == 2 {
+		return parts[0], "", parts[1]
+	}
+
+	return "", "", text
+}
+
 func (ch *ChatHandler) ChatHandler(c *gin.Context) {
     var input struct {
         TabID   uint   `json:"tab_id"`
@@ -328,42 +412,54 @@ func (ch *ChatHandler) ChatHandler(c *gin.Context) {
     }
 	useReasoning := input.Reasoning != nil && *input.Reasoning
 	var response string
-    prompt := buildRAGPrompt(input.Message, memories, docs)
+	var reasoningOutput string
+	prompt := buildRAGPrompt(input.Message, memories, docs)
 	if useReasoning {
-		//reasoning path 
-		reasoningPrompt := fmt.Sprintf( "You are a reasoning model. Analyze the context and produce a structured reasoning plan.\n\n%s", prompt, ) 
+		//reasoning path
+		reasoningPrompt := fmt.Sprintf("You are a reasoning model. Analyze the context and produce a structured reasoning plan.\n\n%s", prompt)
 		//TODO add a specific model for reasoning to will be another interface
-		reasoningOutput, err := ch.LLMService.GenerateResponse(reasoningPrompt) 
-		if err != nil { 
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error generating reasoning"}) 
-			return 
-		} 
-		finalPrompt := fmt.Sprintf( "Here is the reasoning:\n%s\n\nNow produce the final answer for the user.", reasoningOutput, ) 
-		response, err = ch.LLMService.GenerateResponse(finalPrompt) 
-		if err != nil { 
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error generating response"}) 
-			return 
-		} 
+		reasoningOutput, err = ch.LLMService.GenerateResponse(reasoningPrompt)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error generating reasoning"})
+			return
+		}
+		finalPrompt := fmt.Sprintf("Here is the reasoning:\n%s\n\nNow produce the final answer for the user.", reasoningOutput)
+		response, err = ch.LLMService.GenerateResponse(finalPrompt)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error generating response"})
+			return
+		}
 	} else {
-		//direct answer path 
-		response, err = ch.LLMService.GenerateResponse(prompt) 
-		if err != nil { 
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error generating response"}) 
-			return 
-		} 
+		//direct answer path
+		response, err = ch.LLMService.GenerateResponse(prompt)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Error generating response"})
+			return
+		}
 	}
 
-    if err := ch.MemoryService.StoreMemory(
-        fmt.Sprintf("Q: %s A: %s", input.Message, response),
-        queryEmbedding,
-        user.ID,
-        input.TabID,
-    ); err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": "Error storing memory"})
-        return
-    }
+	var memoryText string
+	if reasoningOutput != "" {
+		memoryText = fmt.Sprintf("Q: %s\nTHOUGHTS: %s\nA: %s", input.Message, reasoningOutput, response)
+	} else {
+		memoryText = fmt.Sprintf("Q: %s\nA: %s", input.Message, response)
+	}
 
-    c.JSON(http.StatusOK, gin.H{"response": response})
+	if err := ch.MemoryService.StoreMemory(
+		memoryText,
+		queryEmbedding,
+		user.ID,
+		input.TabID,
+	); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Error storing memory"})
+		return
+	}
+
+	payload := gin.H{"response": response}
+	if reasoningOutput != "" {
+		payload["thoughts"] = reasoningOutput
+	}
+	c.JSON(http.StatusOK, payload)
 }
 
 func buildRAGPrompt(userInput string, memories []models.Memory, docs []models.Document) string {

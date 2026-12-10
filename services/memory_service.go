@@ -36,7 +36,9 @@ func (s *MemoryService) StoreMemory(text string, embedding []float64, userID uin
 
 func (s *MemoryService) GetAllMemories(userID uint, tabID uint) ([]models.Memory, error) {
 	var memories []models.Memory
-	err := s.DB.Where("user_id = ? AND tab_id = ?", userID, tabID).Find(&memories).Error
+	err := s.DB.Where("user_id = ? AND tab_id = ?", userID, tabID).
+		Order("created_at ASC").
+		Find(&memories).Error
 	return memories, err
 }
 

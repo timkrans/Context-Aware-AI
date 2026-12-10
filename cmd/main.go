@@ -26,8 +26,11 @@ func main() {
 	userService := &services.UserService{DB: db.DB}
 	ollamaService := &services.OllamaService{
 		BaseURL:        os.Getenv("OLLAMA_BASE_URL"),
+		GenerateBaseURL: os.Getenv("OLLAMA_GENERATE_BASE_URL"),
+		EmbeddingBaseURL: os.Getenv("OLLAMA_EMBEDDING_BASE_URL"),
 		GenerateModel:  os.Getenv("OLLAMA_GENERATE_MODEL"),
 		EmbeddingModel: os.Getenv("OLLAMA_EMBEDDING_MODEL"),
+		APIStyle:       os.Getenv("OLLAMA_API_STYLE"),
 	}
 	ragService := &services.RAGService{ DB: db.DB, OllamaService: ollamaService, }
 	var llmService services.LLMService

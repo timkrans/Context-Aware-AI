@@ -7,6 +7,16 @@
 - in another terminal run ```ollama pull nomic-embed-text```
 - Ensure Ollama is running on localhost:11434
 
+## Configuration Options
+
+The system now supports separate endpoints for embedding and LLM generation. You can set:
+- `OLLAMA_BASE_URL` - Base URL for both services (default fallback)
+- `OLLAMA_GENERATE_BASE_URL` - Specific base URL for LLM generation
+- `OLLAMA_EMBEDDING_BASE_URL` - Specific base URL for embeddings
+- `OLLAMA_API_STYLE` - API style to use: `ollama` (default) or `openai`
+
+This allows you to use different Ollama instances or containers for embeddings vs. generation if needed, and also supports OpenAI v1 API compatible endpoints.
+
 ## Architecture
 - Embedding model: nomic-embed-text (via Ollama)
 - Current DB: SQLite (stores text + embeddings)
@@ -16,6 +26,11 @@
   - Recency weighting using timestamps
   - Final score = 0.8 * cosine_similarity + 0.2 * recency_score
 - RAG support: Uploaded files are chunked, embedded, and stored as retrievable memory
+
+## New Features
+- Support for separate Ollama endpoints for embeddings and LLM generation
+- Uses new Ollama completion APIs
+- Support for OpenAI v1 API endpoint styles
 
 ## API Routes
 
@@ -44,13 +59,22 @@
   - Request Body: `{ "tab_name": "string" }`
   - Response: `201 Created` with new tab details
 
-### 5. **Chat**
+### 5. **Get Tab History**
+- **GET** `/tabs/:id/history`
+  - Request Header: `Authorization: Bearer <session_token>`
+  - Path Param: `id = tab index (1 = first tab)`
+  - Response: `200 OK` with `{ "messages": [ { "role": "user" | "ai", "text": "string", "thoughts"?: "string" }, ... ] }`
+  - Messages are reconstructed from stored memories in chronological order
+  - `thoughts` is present on AI messages when reasoning mode was used
+
+### 6. **Chat**
 - **POST** `/chat`
   - Request Header: `Authorization: Bearer <session_token>`
   - Request Body: `{ "tab_id": <tab_id>, "message": "string" ,  "reasoning": <boolean>  // Optional}`
-  - Response: `200 OK` with AI-generated response
+  - Response: `200 OK` with `{ "response": "string", "thoughts"?: "string" }`
+  - When `reasoning` is true, `thoughts` contains the model’s reasoning plan (also stored for history)
 
-### 6. Upload File
+### 7 Upload File
 - POST /upload
   - Request Header: `Authorization: Bearer <session_token>`
   - Form Data:
@@ -58,7 +82,7 @@
       - `file: <uploaded_file>`
   - Response: 200 OK with { "status": "indexed" }
 
-### 7. Delete Tab
+### 8. Delete Tab
 - DELETE /tabs/:id
   - Request Header: `Authorization: Bearer <session_token>`
   - Path Param: `id = tab index (1 = first tab)`
@@ -87,3 +111,10 @@
 - Implement hybrid search (semantic + keyword)
 - Build a docker-compose
 - Add agents to this with ability to web browse 
+
+## API Style Support
+The system now supports two API styles:
+1. **Ollama** (default): Uses `/api/embeddings` and `/api/generate` endpoints
+2. **OpenAI v1**: Uses `/v1/embeddings` and `/v1/chat/completions` endpoints
+
+Set `OLLAMA_API_STYLE=openai` in your environment to use OpenAI-compatible endpoints.
